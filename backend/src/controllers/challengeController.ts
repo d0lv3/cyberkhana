@@ -3,7 +3,8 @@ import Challenge from '../models/Challenge';
 import { calculateDynamicScore } from '../models/Challenge';
 import User from '../models/User';
 import { AuthRequest } from '../middleware/auth';
-import { uploadWriteupPdf, uploadChallengeFiles } from '../utils/fileUpload';
+import { uploadWriteupPdf, uploadChallengeFiles, storeUploads } from '../utils/fileUpload';
+import { logger } from '../utils/logger';
 import { applyRetroactiveDecay } from '../services/retroactiveDecayService';
 import { SocketEvents } from '../services/socketService';
 import path from 'path';
@@ -13,7 +14,8 @@ import { normaliseChallengeTarget } from '../utils/challengeTarget';
 import { normaliseChallengeFiles } from '../utils/challengeFiles';
 
 /**
- * The public URL for a file we just wrote to the uploads directory.
+ * The URL we store for a file that was just uploaded. It names the file, not
+ * where it is kept: routes/uploads.ts finds it on disk or in the bucket.
  *
  * This used to be hardcoded to `https://cyberkhana.tech/...`. That was the
  * platform's host once, but the apex is a separate marketing site now and only
@@ -924,6 +926,13 @@ export const uploadWriteupPdfController = async (req: AuthRequest, res: Response
         return res.status(400).json({ error: 'No file uploaded' });
       }
 
+      try {
+        await storeUploads([req.file]);
+      } catch (error) {
+        logger.error('file.upload.failed', { error });
+        return res.status(502).json({ error: 'The file could not be saved. Please try again.' });
+      }
+
       const fileUrl = uploadedFileUrl(req.file.filename);
 
       res.json({
@@ -950,6 +959,13 @@ export const uploadChallengeFilesController = async (req: AuthRequest, res: Resp
 
       if (!req.files || (req.files as Express.Multer.File[]).length === 0) {
         return res.status(400).json({ error: 'No files uploaded' });
+      }
+
+      try {
+        await storeUploads(req.files as Express.Multer.File[]);
+      } catch (error) {
+        logger.error('file.upload.failed', { error });
+        return res.status(502).json({ error: 'The files could not be saved. Please try again.' });
       }
 
       const files = (req.files as Express.Multer.File[]).map(file => {

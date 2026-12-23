@@ -2,12 +2,13 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import { deleteObject, objectStorageEnabled, putObject } from './objectStorage';
 
 // Use __dirname for reliable path resolution regardless of where the process starts
-const uploadDir = path.join(__dirname, '..', '..', 'uploads');
+export const UPLOAD_DIR = process.env.UPLOADS_DIR || path.join(__dirname, '..', '..', 'uploads');
 
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
+if (!fs.existsSync(UPLOAD_DIR)) {
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
 /**
@@ -29,7 +30,7 @@ function sanitizeFilename(original: string): string {
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, uploadDir);
+    cb(null, UPLOAD_DIR);
   },
   filename: (req, file, cb) => {
     cb(null, sanitizeFilename(file.originalname));
@@ -46,7 +47,7 @@ const fileFilter = (req: any, file: Express.Multer.File, cb: any) => {
 
 const challengeFileStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, uploadDir);
+    cb(null, UPLOAD_DIR);
   },
   filename: (req, file, cb) => {
     cb(null, sanitizeFilename(file.originalname));
@@ -76,3 +77,23 @@ export const uploadChallengeFiles = multer({
     fields: 0
   }
 });
+
+/**
+ * Moves files multer has just received to the private bucket, so the server
+ * keeps no copy. All or nothing: if one of them fails, the others are removed
+ * too and the caller reports the whole upload as failed.
+ *
+ * Without a bucket configured this does nothing, and the files stay on disk.
+ */
+export async function storeUploads(files: Express.Multer.File[]): Promise<void> {
+  if (!objectStorageEnabled()) return;
+
+  const results = await Promise.allSettled(files.map((file) => putObject(file.filename, file.path, file.originalname)));
+  await Promise.all(files.map((file) => fs.promises.unlink(file.path).catch(() => undefined)));
+
+  const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (!failure) return;
+  await Promise.all(files.map((file, i) =>
+    results[i].status === 'fulfilled' ? deleteObject(file.filename).catch(() => undefined) : undefined));
+  throw failure.reason;
+}

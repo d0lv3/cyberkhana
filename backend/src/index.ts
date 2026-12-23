@@ -2,7 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
-import path from 'path';
 import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser'; // Import cookie-parser
 import { basename } from 'path';
@@ -16,6 +15,7 @@ import { requestLogger } from './middleware/requestLogger';
 import { startCompetitionScheduler } from './services/competitionScheduler';
 import { logger } from './utils/logger';
 import { joinCompetitionRoom } from './services/competitionRooms';
+import { objectStorageEnabled } from './utils/objectStorage';
 
 import authRoutes from './routes/auth';
 import challengeRoutes from './routes/challenges';
@@ -24,6 +24,7 @@ import userRoutes from './routes/users';
 import universityRoutes from './routes/universities';
 import announcementRoutes from './routes/announcements';
 import activityRoutes from './routes/activity';
+import uploadRoutes from './routes/uploads';
 
 dotenv.config();
 
@@ -259,38 +260,8 @@ app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(requestLogger);
 
-// Use __dirname for reliable path resolution regardless of where the process starts
-const uploadsDir = path.join(__dirname, '..', 'uploads');
-
-// Dedicated download route that forces downloads
-app.get('/api/download/*', (req, res) => {
-  const filename = (req.params as any)[0];
-  // Fix Path Traversal: Sanitize filename
-  const safeFilename = path.basename(filename);
-  const filePath = path.join(uploadsDir, safeFilename);
-
-  // Verify the file exists and is within the uploads directory (extra safety)
-  if (!filePath.startsWith(uploadsDir)) {
-    return res.status(403).json({ error: 'Access denied' });
-  }
-
-  res.download(filePath, safeFilename, (err) => {
-    if (err) {
-      logger.error('file.download.failed', { safeFilename, error: err });
-      if (!res.headersSent) {
-        res.status(404).json({ error: 'File not found' });
-      }
-    }
-  });
-});
-
-// Configure file serving for downloads (both /api/uploads and /api/download work)
-app.use('/api/uploads', express.static(uploadsDir, {
-  setHeaders: (res) => {
-    // Force download instead of viewing in browser
-    res.setHeader('Content-Disposition', 'attachment');
-  }
-}));
+// Challenge files and writeup PDFs, from this disk or the private bucket.
+app.use('/api', uploadRoutes);
 
 // Apply strict rate limiting to LOGIN routes (Brute force protection)
 app.use('/api/auth/login', strictLoginLimiter);
@@ -331,6 +302,10 @@ connectDatabase().then(() => {
   // Nothing closed a competition when its end time passed; `status` stayed
   // `active` forever and the client's own clock was the only thing deciding.
   startCompetitionScheduler();
+
+  // Says at boot where uploads go, and reports half-set R2 keys here rather
+  // than on somebody's first upload.
+  logger.info('storage.ready', { uploads: objectStorageEnabled() ? 'r2' : 'local disk' });
 
   httpServer.listen(PORT, () => {
     logger.info('server.started', {
