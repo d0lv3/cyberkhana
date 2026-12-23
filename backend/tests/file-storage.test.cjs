@@ -158,6 +158,7 @@ test('downloads need a signed-in account, and a link cannot be altered or outliv
 test('names with spaces, symbols and Arabic survive the round trip', async () => {
   for (const name of ['a b (1).zip', "it's+100% [x]&y=z~.tar.gz", 'ملف التحدي.pcap']) {
     const { files } = await (await send('/files', 'files', [[name, name, 'application/octet-stream']])).json();
+    assert.equal(files[0].name, name);
     const res = await fetch((await open(files[0].url)).headers.get('location'));
     assert.equal(res.status, 200, name);
     assert.equal(await res.text(), name);

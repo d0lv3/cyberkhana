@@ -60,6 +60,8 @@ const challengeFileFilter = (req: any, file: Express.Multer.File, cb: any) => {
 };
 
 export const uploadWriteupPdf = multer({
+  // Browsers send names as UTF-8. multer assumes latin1, which garbles Arabic ones.
+  defParamCharset: 'utf8',
   storage: storage,
   fileFilter: fileFilter,
   limits: {
@@ -69,6 +71,7 @@ export const uploadWriteupPdf = multer({
 });
 
 export const uploadChallengeFiles = multer({
+  defParamCharset: 'utf8',
   storage: challengeFileStorage,
   fileFilter: challengeFileFilter,
   limits: {
