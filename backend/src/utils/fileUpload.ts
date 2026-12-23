@@ -62,7 +62,8 @@ export const uploadWriteupPdf = multer({
   storage: storage,
   fileFilter: fileFilter,
   limits: {
-    fileSize: 10 * 1024 * 1024
+    fileSize: 10 * 1024 * 1024,
+    fields: 0 // No form here sends text fields; crafted names can hang the parser
   }
 });
 
@@ -71,6 +72,7 @@ export const uploadChallengeFiles = multer({
   fileFilter: challengeFileFilter,
   limits: {
     fileSize: 100 * 1024 * 1024, // 100MB per file
-    files: 10 // Maximum 10 files per challenge
+    files: 10, // Maximum 10 files per challenge
+    fields: 0
   }
 });
